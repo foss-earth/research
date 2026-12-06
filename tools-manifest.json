@@ -15,7 +15,7 @@
     "@foss-earth/images",
     "@foss-earth/images/node",
     "@foss-earth/renderer/babylon",
-    "@foss-earth/ui/settings"
+    "@g-ai/3d-ui/settings"
   ],
   "tools": [
     {
@@ -3328,7 +3328,7 @@
     },
     {
       "path": "scripts/lib/browserHost.ts",
-      "sha256": "f11c5c54c0b06f8531956e0db38f7a07b5e2d8b11b423d4cea3322493eaa05f1",
+      "sha256": "02ac2337df247f0e6efc8b38207a172f2ca9c79c137238761d133f26585ef038",
       "group": "shared-research-helper",
       "kind": "experiment-library",
       "status": "prepared source only; not executed",
@@ -3355,7 +3355,7 @@
           "status": "exact installed artifact and exported declaration validation pending"
         },
         {
-          "specifier": "@foss-earth/ui/settings",
+          "specifier": "@g-ai/3d-ui/settings",
           "kind": "public-owner",
           "status": "exact installed artifact and exported declaration validation pending"
         }

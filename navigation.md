@@ -30,7 +30,7 @@ provider selections, never an archived application's source tree.
 | Globe application composition | [foss-earth.github.io](https://github.com/foss-earth/foss-earth.github.io) |
 | Geography, camera, input, terrain and maps | [engine](https://github.com/foss-earth/engine) |
 | Device, resource lifetime and frame authority | [renderer](https://github.com/foss-earth/renderer) |
-| Shared registry, windowing and generic diagnostic UI | [ui](https://github.com/foss-earth/ui) |
+| Shared registry, windowing and generic diagnostic UI | [3d-ui](https://github.com/g-AI-org/3d-ui) |
 | HUD layout and controls | [toolbar](https://github.com/foss-earth/toolbar) |
 | Generic build provenance and graph presentation | [about](https://github.com/foss-earth/about) |
 | Development shell with injected host contributions | [dev](https://github.com/foss-earth/dev) |

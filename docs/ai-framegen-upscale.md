@@ -174,7 +174,7 @@ or graphics settings implementation in each app.
 | `foss-earth/research` | This assessment, replay fixtures, model-export experiments and benchmark evidence. It remains a development/research package, not a runtime dependency. |
 | `foss-earth/renderer` | GPU capture/conversion, inference adapter, reconstruction/presentation, bounded history, frame scheduling, diagnostics and renderer setting definitions. Fit into its existing resource and device lifecycle. |
 | `foss-earth/app` | Compose the shared runtime and register/expose renderer settings. Use the existing single scheduler and lifecycle rather than adding a consumer-owned animation loop. |
-| `foss-earth/ui` | Existing shared settings registry and controls. Renderer-specific policy belongs to the renderer feature. |
+| `g-AI-org/3d-ui` | Existing shared settings registry and controls. Renderer-specific policy belongs to the renderer feature. |
 | `foss-earth/engine` | Any necessary shared preparation/timing or temporal-input contracts. Keep source preparation independent from generated-image presentation. |
 | `foss-earth/360` and `foss-earth/scenes` | Existing view/navigation/transition behavior. Communicate relevant discontinuities and presentation needs through shared contracts; keep inference in the renderer. |
 | Consumer apps | Only genuinely app-specific overlay timing or integration policy that shared settings/contracts cannot express. No initial 0SFS or UMN repo edits are required. |

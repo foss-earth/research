@@ -66,6 +66,8 @@ Documents and proposals:
 - [docs/360-images-virtual-tour-review.md](docs/360-images-virtual-tour-review.md)
 - [docs/camera-pivot-and-zoom-prompt.md](docs/camera-pivot-and-zoom-prompt.md)
 - [docs/globe-comparison.md](docs/globe-comparison.md)
+- [Is FOSS Earth slower because Babylon.js is TypeScript?](docs/babylon-typescript-and-wasm.md):
+  Babylon's own measurements, Google Earth's published reasons for WebAssembly, and the kernels FOSS Earth has already timed
 - [Google Earth runtime](google-earth/README.md): how the Earth 9 web client stays fast, kept separate from the Photorealistic 3D Tiles our renderer loads. The chapters are the [client](google-earth/client.md), the [two data paths](google-earth/data.md), and the [numbers](google-earth/measurements.md).
 - [How Google bills Photorealistic 3D Tiles](3D_tiles/google-side-billing.md): the billable root request, the three-hour session, and why a Cloud quota cannot equal one user's balance
 - [Red team of that billing](3D_tiles/google-side-billing-red-team.md): the quota refills every Pacific day, the renderer spends roots on its own, and the terms can suspend the project

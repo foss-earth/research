@@ -2,3 +2,5 @@ build/
 node_modules/
 __pycache__/
 *.pyc
+# Sensitive notes (security reviews, red teams): kept local, never pushed.
+private/
