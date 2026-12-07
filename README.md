@@ -84,7 +84,7 @@ Documents and proposals:
 - [docs/proposals/research/panorama-scenes-research-review.md](docs/proposals/research/panorama-scenes-research-review.md)
 - [docs/proposals/research/panorama-scenes-research.md](docs/proposals/research/panorama-scenes-research.md)
 - [docs/proposals/research/weather-research-prompt.md](docs/proposals/research/weather-research-prompt.md)
-- [docs/proposals/research/weather-research.md](docs/proposals/research/weather-research.md)
+- [docs/proposals/research/weather-research.html](docs/proposals/research/weather-research.html)
 - [docs/proposals/wheel-roadmap-handoff.md](docs/proposals/wheel-roadmap-handoff.md)
 - [docs/proposals/wheel-simulation-options.md](docs/proposals/wheel-simulation-options.md)
 - [docs/validation/benchmark-interference.md](docs/validation/benchmark-interference.md)

@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather research for the optimized tier — FOSS Earth</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --fg: #182026;
+      --muted: #5c6b7a;
+      --border: #d8e1e8;
+      --surface: #f5f8fa;
+      --accent: #0b66c3;
+      --callout-bg: #eef6ff;
+      --callout-border: #0b66c3;
+      --code-bg: #eef1f4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1419;
+        --fg: #e6edf3;
+        --muted: #8b949e;
+        --border: #30363d;
+        --surface: #161b22;
+        --accent: #58a6ff;
+        --callout-bg: #13233a;
+        --callout-border: #58a6ff;
+        --code-bg: #21262d;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.65;
+      max-width: 52rem;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    h1, h2, h3 { line-height: 1.25; margin-top: 2rem; }
+    h1 { margin-top: 0; font-size: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.6rem; }
+    h2 { font-size: 1.3rem; border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }
+    h3 { font-size: 1.08rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      padding: 0.12em 0.35em;
+      border-radius: 4px;
+    }
+    pre {
+      background: var(--code-bg);
+      padding: 0.8rem 1rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+    pre code { background: none; padding: 0; font-size: 1em; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 1.5rem; }
+    .callout {
+      background: var(--callout-bg);
+      border-left: 4px solid var(--callout-border);
+      padding: 0.9rem 1.1rem;
+      border-radius: 0 6px 6px 0;
+      margin: 1.25rem 0;
+    }
+    .callout strong { display: block; margin-bottom: 0.25rem; }
+    .callout ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+    .table-wrap { overflow-x: auto; margin: 1.25rem 0; }
+    table { width: 100%; border-collapse: collapse; margin: 0; font-size: 0.94rem; }
+    th, td { border: 1px solid var(--border); padding: 0.55rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: var(--surface); }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    li { margin: 0.25rem 0; }
+    .label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Weather for 0SFS: research for the optimized tier</h1>
+    <p class="meta">Research · <strong>Status: complete.</strong> No code was changed · Updated 2026-12-06 ·
+      Replaces <code>weather-research.md</code> of 2026-10-08, which §2 critiques and git history keeps ·
+      The implementation plan is
+      <a href="https://github.com/foss-earth/weather/blob/main/docs/proposals/weather-optimized-plan.html">weather-optimized-plan.html</a>
+      in foss-earth/weather.</p>
+  </header>
+
+  <div class="callout">
+    <strong>Summary</strong>
+    0SFS can get snow cover, wind on the airframe, clouds, rain and snowfall from one free data source and five
+    cheap rendering pieces. None of them needs volumetric rendering, compute shaders, a server or new work inside the
+    physics step.
+    <ul>
+      <li><strong>Data.</strong> Open-Meteo serves browsers directly, with no key. It covers current conditions,
+        forecasts, archived forecasts from 2022 and reanalysis from 1940, with snow depth from 1950. A flight needs one
+        small request every 30 minutes or 50 km, plus a tiny one for each grid cell it enters. At 450 kt that is at most
+        about 300 counted calls an hour, against a free limit of 5,000. Free use must be noncommercial and credited, and
+        the service logs coordinates. So live weather should be opt-in, with positions rounded to a 0.25° grid.</li>
+      <li><strong>Snow cover.</strong> Snow depth on a 5×5 grid around the aircraft gives a terrain-following snow line.
+        The terrain shader draws it with one texture read. Satellite snow maps were tested, but on a given day
+        51–99.5% of a sampled tile was cloud, so they are a later detail layer, not the source.</li>
+      <li><strong>Wind.</strong> The flight already writes one constant wind into JSBSim. Add a wind profile by
+        height: at the sample airport the wind was about 3× the 10 m wind at 470 m above ground and 6× at 10 km.
+        Also turn on JSBSim's MIL-F-8785C turbulence in its Tustin form, sized from the forecast gusts. One fork fix is
+        needed: turbulence is scaled by height above sea level instead of height above ground. Drones already feel the
+        wind through JSBSim.</li>
+      <li><strong>Clouds.</strong> At most two flat cloud layers that follow the camera, textured with tiling noise.
+        Inside a layer, fog takes over; under overcast, sunlight dims.</li>
+      <li><strong>Rain and snowfall.</strong> One draw call of up to 1,500 streaks, placed in the vertex shader.</li>
+      <li><strong>Visibility.</strong> About three exponentials per terrain pixel.</li>
+      <li><strong>Budget targets.</strong> Nothing costs anything when off. All of it together should stay under
+        1 ms of GPU time per frame on a phone, and the physics step gains no work.</li>
+      <li><strong>Existing performance debt.</strong> Found while reviewing the code:
+        <ul>
+          <li>The aerial-perspective ray march added on 2026-12-05 runs 10 steps for every terrain pixel. It is on by
+            default on desktop and has never been GPU-timed. Measure it first.</li>
+          <li>Coastline distance-field rebuilds of 7–17 ms run on the main thread.</li>
+          <li>Every drawn map tile uploads its uniforms on every moving frame.</li>
+        </ul>
+        Details are in §10.</li>
+    </ul>
+  </div>
+
+  <p>The labels used throughout separate kinds of claim, as <a href="https://github.com/0SFS/docs/blob/main/realism-cost.md">realism-cost.md</a> asks:</p>
+  <ul>
+    <li><span class="label">Observed</span>: fetched or run on the stated date.</li>
+    <li><span class="label">Read</span>: read in source code at the revisions below.</li>
+    <li><span class="label">Estimate</span>: arithmetic, not measured.</li>
+    <li><span class="label">Target</span>: a budget to design to, not a measurement.</li>
+  </ul>
+  <p>Revisions read:</p>
+  <ul>
+    <li>0SFS: jsbsim <code>87c04c7e</code>, fly <code>ce315f99</code>, multirotor <code>12fa0921</code>,
+      ground-contact <code>3fe5b2ce</code>.</li>
+    <li>FOSS Earth: engine <code>38194eae</code>, sky <code>0d8db62e</code>, weather <code>8fca3db0</code>.</li>
+    <li>The flight installs <code>@felipegalind0/jsbsim</code> 1.2.4-fork.21.</li>
+  </ul>
+
+  <nav>
+    <h2 id="contents">Contents</h2>
+    <ol>
+      <li><a href="#scope">Scope</a></li>
+      <li><a href="#critique">What was wrong with the October research</a></li>
+      <li><a href="#budget">Budget</a></li>
+      <li><a href="#data">Data sources</a></li>
+      <li><a href="#wind">Wind on the airframe</a></li>
+      <li><a href="#clouds">Clouds</a></li>
+      <li><a href="#precipitation">Rain and snowfall</a></li>
+      <li><a href="#snow">Snow cover</a></li>
+      <li><a href="#visibility">Visibility and fog</a></li>
+      <li><a href="#performance">Performance debt in the current code</a></li>
+      <li><a href="#experiments">Experiments that gate the implementation</a></li>
+      <li><a href="#sources">Sources</a></li>
+      <li><a href="#appendix">Appendix: reproducing the observations</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="scope">1. Scope</h2>
+  <p>The request is for four things:</p>
+  <ul>
+    <li>snow cover from live data, and from history if possible;</li>
+    <li>wind effects on the airframe;</li>
+    <li>clouds;</li>
+    <li>rain.</li>
+  </ul>
+  <p>Runtime performance comes first. Features like these usually get two presets, Optimized and Realistic. This research
+    designs only <strong>Optimized</strong>: the smallest cost that still reads as weather to a pilot looking out of the
+    window and feeling the aircraft. Realistic can come later and reuse the same data layer.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Effect</th><th>Optimized delivers</th><th>Left out</th></tr>
+    <tr><td>Snow cover</td><td>Terrain whitened where the model has snow, with a snow line that follows terrain height.
+      Live, or for a chosen date.</td><td>Snow detail finer than about 28 km except through elevation. Removing snow already
+      photographed into the imagery. Plowed runways.</td></tr>
+    <tr><td>Wind</td><td>Wind that changes with height and time. Gusts and turbulence that aircraft and drones respond to.</td>
+      <td>Shear cells, microbursts, mountain waves, thermals, ridge lift, wake turbulence.</td></tr>
+    <tr><td>Clouds</td><td>Up to two layers at the model's heights and coverage. Fog inside a layer and dimmer sunlight under
+      overcast.</td><td>Volumetric clouds, towering cumulus, cloud shadows on the ground.</td></tr>
+    <tr><td>Rain and snowfall</td><td>Streaks around the camera at the model's rate and phase.</td>
+      <td>Windshield droplets, splashes, wet runways, hail, lightning.</td></tr>
+    <tr><td>Visibility</td><td>Haze and fog from the reported visibility.</td><td>Patchy fog and fog banks.</td></tr>
+  </table></div>
+  <p>Some things are left out entirely: icing, contaminated runways, thunderstorm hazards and weather radar. So are
+    station reports (METAR and TAF), which browsers cannot fetch without a proxy (§4), and the effect of temperature and
+    pressure on engines and altimeters. That last item is the most likely next step: the October research's JSBSim
+    property inventory covers it.</p>
+
+  <h2 id="critique">2. What was wrong with the October research</h2>
+  <p>The October document, <code>weather-research.md</code> (17,617 words, 2026-10-08), answered
+    <a href="weather-research-prompt.md">a broad prompt</a> about a complete weather system. It was careful about evidence,
+    and several of its findings still hold. It did not serve this request.</p>
+  <div class="table-wrap"><table>
+    <tr><th>#</th><th>Problem</th><th>Where in the October file</th><th>Consequence</th><th>This revision</th></tr>
+    <tr><td>1</td><td>It refused to set any performance budget.</td>
+      <td>Line 33: "No browser performance budget … follows from this research". Line 437: it "intentionally does not invent
+      measured device budgets".</td>
+      <td>No design could be rejected as too slow, so every option stayed open.</td>
+      <td>Per-effect targets, labelled as targets, each with the experiment that checks it (§3, §11).</td></tr>
+    <tr><td>2</td><td>It named no source for snow cover.</td>
+      <td>Snow is mentioned 11 times: as falling snow, accumulation history or surface state, at stage 4 of 6 (line 57).</td>
+      <td>The first thing asked for had no answer.</td>
+      <td>Open-Meteo snow depth, GIBS VIIRS and NOAA IMS compared, with measured cloud gaps (§4, §8).</td></tr>
+    <tr><td>3</td><td>The scope was too wide for a first version.</td>
+      <td>Twenty phenomena, including icing, contaminated runways, lightning and storm cells. Separate model-run, valid,
+      observation and ingestion times (line 77). A 20-row table of field, cache, assimilation and rendering settings
+      (lines 414–435). The recommended order (line 64) starts with state, time and save contracts.</td>
+      <td>Months of contract work before anything shows on screen.</td>
+      <td>Five effects, each shippable and switchable on its own.</td></tr>
+    <tr><td>4</td><td>Its candidate defaults were expensive.</td>
+      <td>Lines 426–433:
+        <ul>
+          <li>clouds ray-marched at half resolution with 64 view and 6 light samples, a 64³ density volume and 16
+            history frames;</li>
+          <li>64×36×32 fog froxels with 16 samples;</li>
+          <li>a 512² cloud shadow map;</li>
+          <li>2,000 rain particles updated at 20 Hz.</li>
+        </ul></td>
+      <td>Any one of these would probably exceed this revision's whole phone budget <span class="label">Estimate</span>.</td>
+      <td>Layer shells, analytic fog and stateless streaks (§6–§9). Volumes move to Realistic.</td></tr>
+    <tr><td>5</td><td>Some facts are out of date.</td>
+      <td>
+        <ul>
+          <li>Fork.16 (line 16); the flight now installs fork.21.</li>
+          <li>120 Hz physics (lines 102, 104, 295); the default is 60 Hz
+            (<a href="https://github.com/0SFS/fly/blob/main/src/flight/physics/physicsRate.ts#L17">physicsRate.ts:17</a>).</li>
+          <li>A Terra cloud tile (line 181), from a satellite whose layers have ended.</li>
+          <li>Turbulence off leaving p, q and r active (line 303), which the fork has since fixed.</li>
+        </ul></td>
+      <td>Wrong costs and dead dependencies.</td>
+      <td>Rechecked. The fork.21 status is in §5.2 and the ended layers in §4.1.</td></tr>
+    <tr><td>6</td><td>Its evidence links are broken.</td>
+      <td>It links <code>validation/evidence/weather/2026-10-08/</code> in this repository (for example lines 20 and 229).
+        That folder does not exist here.
+        <a href="https://github.com/0SFS/research/tree/main/validation/evidence/weather/2026-10-08">0SFS/research</a>
+        keeps three files from that run. The source manifest and HTTP observations it cites exist nowhere.
+        <code>npm run check:links</code> stops at the first of these links, the source manifest.</td>
+      <td>Its claims cannot be checked.</td>
+      <td>Every observation here has a date and a command (Appendix). Retiring the file clears its link failures. The
+        check still stops at older evidence links that have nothing to do with weather.</td></tr>
+    <tr><td>7</td><td>Drones are not considered.</td><td>Never mentioned.</td><td>—</td>
+      <td>Checked: drones already get the mean wind and turbulence (§5.4).</td></tr>
+    <tr><td>8</td><td>It is hard to act on.</td>
+      <td>Every paragraph is tagged [O], [P] or [I], and most recommendations are conditional.</td>
+      <td>Readers must work out the decisions themselves.</td>
+      <td>Decisions come first, with uncertainty stated once per claim.</td></tr>
+  </table></div>
+  <p>Still valid, and kept:</p>
+  <ul>
+    <li>The browser-access findings: AviationWeather blocks browsers, while Open-Meteo and GIBS allow them. Re-verified 2026-12-06.</li>
+    <li>The JSBSim property inventory for wind, gusts, turbulence and atmosphere overrides.</li>
+    <li>Its JSBSim defect findings (lines 301–304): turbulence is scaled by height above sea level, the wind heading goes
+      stale for a calm or pure east–west wind, and the Standard type is not implemented. All three are still in fork.21
+      (§5.2).</li>
+    <li>Its preference for Tustin turbulence (line 30). §5.3 adds a stability reason.</li>
+    <li>No weather work inside a physics step: no JSON parsing, network, allocation or grid decoding there (line 102).</li>
+    <li>A floating-origin shift must not move or reseed the weather (line 106).</li>
+    <li>Visibility means meteorological optical range (MOR). It is not prevailing visibility or runway visual range.</li>
+    <li>Licences: copy no simulator code. FlightGear is GPL, so cite its designs only.</li>
+    <li>Weather must not keep the renderer awake. See
+      <a href="https://github.com/foss-earth/docs/blob/main/docs/render-on-demand.md">render on demand</a>.</li>
+  </ul>
+
+  <h2 id="budget">3. Budget</h2>
+  <p>These are <span class="label">Target</span>s to design to, not measurements. A phase that misses its target does not ship
+    enabled on that device tier. As realism-cost.md requires, models are not silently downgraded at run time.</p>
+  <h3>Rules that always hold</h3>
+  <ol>
+    <li><strong>Off costs nothing.</strong> While an effect is off it has no shader variant, texture, draw, timer or request.
+      Its shader code sits behind a define that compiles out.</li>
+    <li><strong>No extra frames.</strong> Weather never asks for a render. Rain and clouds move with simulation time, so a
+      paused or resting flight stays still and the renderer stays asleep.</li>
+    <li><strong>Nothing per tile.</strong> No new per-tile uniforms or textures. Weather values are set once per frame on
+      shared state; tiles already pay for their own uniforms on every moving frame (§10, P4).</li>
+    <li><strong>Nothing in the physics step.</strong> Wind is written at most five times a second, and only when it changes
+      by at least 0.1 m/s. Turbulence parameters are written only when the weather snapshot changes.</li>
+    <li><strong>Network work stays off the frame.</strong> Responses are parsed in an idle callback, with at most one
+      request in flight.</li>
+  </ol>
+  <h3>GPU time per frame</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Effect</th><th class="num">Phone</th><th class="num">Desktop (the Apple M5 laptop of the engine's performance notes)</th></tr>
+    <tr><td>Visibility and fog</td><td class="num">≤ 0.10 ms</td><td class="num">≤ 0.05 ms</td></tr>
+    <tr><td>Clouds, two layers</td><td class="num">≤ 0.40 ms</td><td class="num">≤ 0.20 ms</td></tr>
+    <tr><td>Rain or snowfall</td><td class="num">≤ 0.20 ms</td><td class="num">≤ 0.10 ms</td></tr>
+    <tr><td>Snow cover</td><td class="num">≤ 0.15 ms</td><td class="num">≤ 0.05 ms</td></tr>
+    <tr><th>All weather</th><th class="num">≤ 1.0 ms (6% of a 60 fps frame)</th><th class="num">≤ 0.5 ms</th></tr>
+  </table></div>
+  <h3>Other targets</h3>
+  <ul>
+    <li>Main-thread CPU: 0.1 ms per frame or less on average, and no single task over 2 ms.</li>
+    <li>Physics: step time unchanged within measurement noise.</li>
+    <li>GPU memory: 1 MB or less. A 256² noise texture is 64 KB; the snow grid is 25 bytes.</li>
+    <li>Network: 30 KB or less per refresh, and at most about 300 counted calls an hour at 450 kt (§4.4).</li>
+  </ul>
+  <h3>How to measure</h3>
+  <p><span class="label">Read</span> The tools exist already:</p>
+  <ul>
+    <li>The frame profiler (Debug → Frame budget) records whole-frame GPU time through Babylon's engine instrumentation
+      where the device can time it
+      (<a href="https://github.com/foss-earth/renderer/blob/main/src/babylon/frameProfiler.ts#L134">renderer
+      frameProfiler.ts:134</a>). It also times the HUD attitude pass on its own
+      (<a href="https://github.com/0SFS/fly/blob/main/src/flight/hud/attitudeWebGpu.ts#L182">attitudeWebGpu.ts:182</a>).</li>
+    <li>The flight's W0 routes fly a fixed C172 track for 180 simulated seconds
+      (<a href="https://github.com/0SFS/fly/blob/main/docs/benchmark-routes.md">benchmark-routes.md</a>).</li>
+    <li><code>scripts/profile-flight.mjs</code> runs them headed in Chrome, one configuration per run. It reports each
+      profiled section's mean and p95, and GPU time.</li>
+  </ul>
+  <p>Measure each effect as an A/B on a W0 route, alternating the arms (ABAB), as this repository's
+    <a href="../../validation/timing.md">timing policy</a> asks:</p>
+  <ul>
+    <li><strong>Desktop.</strong> The profiler's GPU frame time, on WebGPU and on WebGL2.</li>
+    <li><strong>Phones</strong>, which rarely expose timer queries. Median and p95 frame times at a locked render scale,
+      with the device at a steady temperature.</li>
+  </ul>
+
+  <h2 id="data">4. Data sources</h2>
+  <h3>4.1 Candidates</h3>
+  <div class="table-wrap"><table>
+    <tr><th>Source</th><th>Gives</th><th>Browser access <span class="label">Observed</span></th><th>Time span</th><th>Verdict</th></tr>
+    <tr><td><a href="https://open-meteo.com/en/docs">Open-Meteo Forecast API</a></td>
+      <td>Current values at a 15-minute interval, and hourly values:
+        <ul>
+          <li>10 m wind, gusts and dew point;</li>
+          <li>total, low, mid and high cloud cover;</li>
+          <li>cloud cover, wind, temperature and geopotential height at pressure levels (1000–200 hPa tested);</li>
+          <li>visibility, precipitation, rain, showers, snowfall and weather code;</li>
+          <li>snow depth, freezing level, CAPE and boundary-layer height.</li>
+        </ul>
+        Every response also gives each point's elevation.</td>
+      <td><code>access-control-allow-origin: *</code>, no key</td><td>Now to 16 days ahead</td>
+      <td><strong>The v1 live source</strong></td></tr>
+    <tr><td><a href="https://open-meteo.com/en/docs/historical-forecast-api">Open-Meteo Historical Forecast API</a></td>
+      <td>The same variables from archived model runs, including pressure levels and snow depth (tested for 2025-01-15)</td>
+      <td>CORS <code>*</code>, no key</td><td>2022 to now</td>
+      <td><strong>v1 Date mode, 2022 onward</strong>: wind profile, clouds, visibility, precipitation</td></tr>
+    <tr><td><a href="https://open-meteo.com/en/docs/historical-weather-api">Open-Meteo Historical Weather API</a> (ERA5 at
+      0.25°, ERA5-Land at 0.1°)</td>
+      <td>Surface weather, 100 m wind, low, mid and high cloud cover, and precipitation.
+        Snow depth comes from ERA5-Land only; ERA5 returned null. There are no pressure levels (null for 1995-01-15).</td>
+      <td>CORS <code>*</code>, no key</td><td>ERA5 from 1940; ERA5-Land from 1950. Both run about 5 days behind.</td>
+      <td><strong>v1 Date mode</strong>: snow depth for every date (§8); before 2022 also surface data and a standard
+        wind profile</td></tr>
+    <tr><td><a href="https://nasa-gibs.github.io/gibs-api-docs/">NASA GIBS</a> VIIRS NOAA-20 and NOAA-21 NDSI snow cover</td>
+      <td>Daily snow cover as 8-bit palette PNGs at zoom 8: about 611 m per pixel at the equator and 430 m at 45°</td>
+      <td>CORS <code>*</code>. Tiles are <code>cache-control: no-store</code>, so the app must cache them itself.</td>
+      <td>NOAA-20 from 2018-01-05; NOAA-21 from 2023-02-10</td>
+      <td>A later detail layer. On a given day most of a tile is cloud (§4.3).</td></tr>
+    <tr><td>GIBS MODIS Terra and Aqua, VIIRS SNPP snow cover</td><td>As above</td><td>As above</td>
+      <td>Layer time ranges end: Terra 2026-11-30, SNPP 2026-11-03. The latest Aqua tile is 2026-12-03.</td>
+      <td>Do not build on them. Reports say Terra stopped collecting new data at the end of November 2026.</td></tr>
+    <tr><td><a href="https://nsidc.org/data/G02156">NOAA IMS</a> (NSIDC G02156)</td>
+      <td>Daily Northern Hemisphere snow and ice drawn by analysts, so it has no cloud gaps. 24 km from 1997, 4 km from 2004,
+        and 1 km in recent years.</td>
+      <td>No CORS</td><td>1997 onward</td>
+      <td>Later, through a CI job that publishes a texture</td></tr>
+    <tr><td>GIBS IMERG precipitation</td><td>Rain rate every 30 minutes, zoom 6</td><td>CORS <code>*</code></td>
+      <td>The newest tile was about 6 h old</td><td>No: too late for live use, and the forecast rate is enough</td></tr>
+    <tr><td>AviationWeather METAR</td><td>Station reports</td><td>No CORS (re-checked)</td><td>—</td><td>No, not without a proxy</td></tr>
+  </table></div>
+
+  <h3>4.2 One sample, several lessons</h3>
+  <p><span class="label">Observed</span> Minneapolis–St Paul (KMSP), evening of 2026-12-06 UTC, Open-Meteo at 44.88° N,
+    93.22° W. The model's ground elevation was 250 m.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Level</th><th class="num">Height (m above sea level)</th><th class="num">Wind (m/s)</th><th class="num">× the 10 m wind</th></tr>
+    <tr><td>10 m above ground</td><td class="num">260</td><td class="num">5.64 from 326°, gusts 13.6</td><td class="num">1.0</td></tr>
+    <tr><td>1000 hPa</td><td class="num">98, below the ground</td><td class="num">4.98</td><td class="num">—</td></tr>
+    <tr><td>925 hPa</td><td class="num">727</td><td class="num">15.6</td><td class="num">2.8</td></tr>
+    <tr><td>850 hPa</td><td class="num">1,396</td><td class="num">19.9</td><td class="num">3.5</td></tr>
+    <tr><td>700 hPa</td><td class="num">2,906</td><td class="num">20.0</td><td class="num">3.5</td></tr>
+    <tr><td>500 hPa</td><td class="num">5,394</td><td class="num">24.6</td><td class="num">4.4</td></tr>
+    <tr><td>250 hPa</td><td class="num">10,131</td><td class="num">34.5 from 244°</td><td class="num">6.1</td></tr>
+  </table></div>
+  <ul>
+    <li><strong>Wind changes a lot with height.</strong> A single wind for all heights is wrong as soon as the aircraft
+      leaves the pattern. Direction turned from 326° at the surface to 244° at 10 km.</li>
+    <li><strong>The lowest level can be underground.</strong> 1000 hPa sat 150 m below the ground, so the sampler must drop
+      levels below the terrain.</li>
+    <li><strong>Gusts are the better turbulence input.</strong> The model's mean surface wind was 11 kt where the KMSP
+      METAR said 320° at 18 kt, gusting 27 kt. The model's gust, 26 kt, matched the METAR's.</li>
+    <li><strong>Cloud base can be estimated.</strong> With a temperature of 1.7 °C and a dew point of −2.1 °C, the lifted
+      condensation level is about 125 m × 3.8 = 475 m above ground. The freezing level was 600 m above sea level, 350 m
+      above the ground.</li>
+    <li><strong>Requests are small.</strong> 50 pressure-level variables for 24 hours came to 9.4 KB. With
+      <code>forecast_hours=2</code>, a response was 386 bytes. A 7×7 grid of three current variables was 20 KB, about
+      410 bytes a point.</li>
+  </ul>
+
+  <h3>4.3 Satellite snow cover is mostly cloud on any given day</h3>
+  <p><span class="label">Observed</span> GIBS tiles of 2026-12-05 unless noted. The palette indices were decoded against the
+    GIBS NDSI colormap:</p>
+  <ul>
+    <li>0 means no snow;</li>
+    <li>1–100 is the NDSI snow value;</li>
+    <li>flag values cover cloud, night, water, fill and so on.</li>
+  </ul>
+  <div class="table-wrap"><table>
+    <tr><th>Tile</th><th class="num">Cloud</th></tr>
+    <tr><td>VIIRS NOAA-20, Rockies, zoom 8 (row 97, column 52)</td><td class="num">60.4%</td></tr>
+    <tr><td>VIIRS NOAA-21, same tile</td><td class="num">50.9%</td></tr>
+    <tr><td>VIIRS NOAA-20, over KMSP, zoom 8 (row 92, column 61)</td><td class="num">99.5%</td></tr>
+    <tr><td>VIIRS NOAA-20, Rockies, zoom 6</td><td class="num">87.1%</td></tr>
+    <tr><td>MODIS Aqua L3, Rockies, 2026-12-03</td><td class="num">60.7%, plus 36.5% night</td></tr>
+  </table></div>
+  <p>Because cloud and night have their own palette entries, a decoder can composite the latest clear observation over
+    several days. That makes a good detail layer once some weeks of tiles are cached, but not a first source.</p>
+
+  <h3>4.4 Terms, privacy and request budget</h3>
+  <h4>Terms</h4>
+  <p><span class="label">Observed</span> on the Open-Meteo <a href="https://open-meteo.com/en/terms">terms</a> and
+    <a href="https://open-meteo.com/en/pricing">pricing</a> pages:</p>
+  <ul>
+    <li><strong>Who may use it free.</strong> Free use is noncommercial only. The examples of qualifying use include
+      "private or non-profit websites or apps that do not have subscriptions or advertising", and "voluntary donations,
+      including contributions through a tip jar, are permitted".</li>
+    <li><strong>Limits.</strong> "Less than 10'000 API calls per day", 5,000 an hour and 600 a minute. The pricing page
+      adds 300,000 a month. The terms say limits "are applied by IP addresses and application".</li>
+    <li><strong>How calls are counted.</strong> "Requests for data covering more than 10 weather variables or extending
+      over a period of more than 2 weeks for a single location are considered multiple API calls." The count is
+      fractional: 15 variables count as 1.5 calls. How a request for several locations counts is not stated.</li>
+    <li><strong>Licence.</strong> The data is CC BY 4.0, so the app must credit Open-Meteo and link the licence. The pages
+      read give no fixed wording. The Historical Weather page credits its reanalysis as "Generated using Copernicus
+      Climate Change Service information 2022", and cites ERA5 and ERA5-Land as ECMWF datasets.</li>
+    <li><strong>Privacy.</strong> "We keep webserver log files that may contain sensitive information such as
+      geographical coordinates", deleted after 90 days.</li>
+  </ul>
+  <h4>What this means for 0SFS</h4>
+  <ul>
+    <li>Live and Date modes are opt-in, with a short notice.</li>
+    <li>Positions are rounded to a 0.25° grid (28 km north–south), which also makes responses cacheable.</li>
+    <li>Requests carry no user or flight identifiers.</li>
+    <li>The credit reads "Weather data by Open-Meteo.com", linked, with the licence. Date mode adds the Copernicus line.</li>
+    <li>Each player's browser calls from its own address, so each has its own allowance. Whether "application" also pools
+      every 0SFS player against one limit is not stated <span class="label">Estimate</span>. It needs asking before
+      0SFS is widely used.</li>
+    <li>If 0SFS ever adds subscriptions or ads, it needs a paid key or a self-hosted Open-Meteo. The server is
+      <a href="https://github.com/open-meteo/open-meteo/blob/main/LICENSE">AGPLv3</a>.</li>
+  </ul>
+  <h4>Request budget</h4>
+  <p><span class="label">Estimate</span>, checked by E6:</p>
+  <ul>
+    <li><strong>Profile request</strong> at the aircraft: about 50 variables, so about 5 calls and 2–3 KB with
+      <code>forecast_hours=3</code>. It is sent every 30 minutes, or after 50 km: about 17 times an hour at 450 kt and 4
+      at 110 kt.</li>
+    <li><strong>Snow grid</strong>: 25 points of snow depth, about 10 KB, refreshed every 3 hours.
+      <ul>
+        <li>When the aircraft enters a new cell, only the new row or column of 5 points is fetched, about 2 KB.</li>
+        <li>A cell is 28 km north–south and 20 km east–west at 45°. So at 450 kt that happens up to 42 times an hour,
+          and at 110 kt up to 10.</li>
+      </ul></li>
+    <li><strong>Total at 450 kt</strong>: about 85 calls for profiles, plus 42–210 for the grid. The range depends on
+      whether a 5-point request counts once or five times. That is 130–300 calls and under 150 KB an hour.</li>
+    <li><strong>Total at 110 kt</strong>: 30–70 calls an hour.</li>
+    <li><strong>Against the limits</strong>: even 24 hours at 450 kt stays under the 10,000 a day allowed per
+      address.</li>
+  </ul>
+
+  <h2 id="wind">5. Wind on the airframe</h2>
+  <h3>5.1 What exists</h3>
+  <ul>
+    <li>The weather panel
+      (<a href="https://github.com/foss-earth/weather/blob/main/src/ManualWindPanel.tsx">ManualWindPanel</a>) sets one
+      direction and speed.</li>
+    <li>The flight writes them to <code>atmosphere/wind-north-fps</code> and <code>wind-east-fps</code>
+      (<a href="https://github.com/0SFS/fly/blob/main/src/flight/createFlightSimApp.ts#L3236-L3243">createFlightSimApp.ts:3236–3243</a>).
+      It does so on change, on a reposition (line 3374) and on resume (line 5297). The wind is the same at every height
+      <span class="label">Read</span>.</li>
+    <li>The flight never sets turbulence. JSBSim's default type, Milspec with severity 0, leaves it off.</li>
+  </ul>
+
+  <h3>5.2 JSBSim fork.21</h3>
+  <p><span class="label">Read</span> in
+    <a href="https://github.com/0SFS/jsbsim/blob/master/src/models/atmosphere/FGWinds.cpp">FGWinds.cpp</a>.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Item</th><th>Where</th><th>Status</th><th>Why it matters</th></tr>
+    <tr><td>Turbulence is scaled by height above sea level</td>
+      <td><a href="https://github.com/0SFS/jsbsim/blob/master/src/models/atmosphere/FGWinds.cpp#L151">line 151</a>,
+        <code>Turbulence(in.AltitudeASL)</code>. The Culp model already uses <code>in.DistanceAGL</code> (line 243).</td>
+      <td><strong>Open</strong></td>
+      <td>MIL-F-8785C scales turbulence by height above ground; below 1,000 ft the vertical scale length equals that height.
+        <ul>
+          <li>At KMSP (841 ft) a landing aircraft gets turbulence sized for 841 ft.</li>
+          <li>At Denver (5,434 ft) the low-altitude model never applies, so the surface wind has no effect on turbulence.</li>
+        </ul>
+        The fix is to pass <code>in.DistanceAGL</code>: one line plus a test. It is a candidate for fork.22 and an
+        upstream pull request.
+        <p>That height is current in flight. The flight sets <code>ic/terrain-elevation-ft</code> only when it places the
+          aircraft, but terrain contact writes <code>position/terrain-elevation-asl-ft</code> on every physics step where
+          the surface is known
+          (<a href="https://github.com/0SFS/ground-contact/blob/main/src/terrainContact.ts#L1147">terrainContact.ts:1147</a>)
+          <span class="label">Read</span>. There are two exceptions:</p>
+        <ul>
+          <li>Where the surface is missing more than 500 m above it, the last floor stays.</li>
+          <li>While a relocation question is open, support is withheld by putting the floor 10 km below the aircraft
+            (line 720). Turbulence would then use its high-altitude values.</li>
+        </ul></td></tr>
+    <tr><td>Wind heading updates only when the north wind is not zero, and after the turbulence step</td>
+      <td>lines 151–158</td><td>Open, harmless here</td>
+      <td>A wind of exactly east or west would leave the turbulence axes at the last heading. For those directions the app
+        writes −cos(direction)·speed, which in floating point is about 10⁻¹⁵ ft/s, not 0. Only a calm wind leaves the
+        heading stale, and then there is no direction to follow. The one-step lag is negligible.</td></tr>
+    <tr><td>Turbulence "off" left p, q and r active</td><td>lines 384–388 now zero both</td><td>Fixed</td><td>—</td></tr>
+    <tr><td>Tustin filters drifted</td><td>lines 259–263 use airspeed relative to the air mass</td><td>Fixed</td>
+      <td>Makes Tustin usable.</td></tr>
+    <tr><td>Type 1, "Standard"</td><td>default case</td><td>Not implemented; behaves as none</td><td>Do not offer it.</td></tr>
+  </table></div>
+
+  <h3>5.3 Milspec or Tustin</h3>
+  <p>Both use the same parameters, <code>atmosphere/turbulence/milspec/windspeed_at_20ft_AGL-fps</code> and
+    <code>…/severity</code>. They differ in how they step the filters.</p>
+  <p><strong>Milspec diverges near the ground at speed.</strong> Its vertical filter is
+    ξ<sub>w</sub> ← (1 − 2T/τ<sub>w</sub>)·ξ<sub>w</sub> + noise (line 356), where:</p>
+  <ul>
+    <li>τ<sub>w</sub> = h/V near the ground;</li>
+    <li>h is clipped at 10 ft (line 279).</li>
+  </ul>
+  <p>It alternates sign each step once T/τ<sub>w</sub> &gt; 0.5, and diverges once T/τ<sub>w</sub> &gt; 1, that is once
+    V &gt; h/T. Once heights are measured from the ground (§5.2), at the 10 ft clip that happens:</p>
+  <ul>
+    <li>above 178 kt with 30 Hz physics;</li>
+    <li>above 355 kt at 60 Hz.</li>
+  </ul>
+  <p>An F-35B approaching at 140 kt already alternates at 30 Hz.</p>
+  <p><strong>Tustin's filters are more robust.</strong> All of them are bilinear transforms (lines 316–349). Each only
+    needs its prewarp term tan(T/2τ) to stay finite, which means T/τ &lt; π.</p>
+  <ul>
+    <li>The u, v and w filters all use τ<sub>u</sub>, the longest time constant: 7.6 τ<sub>w</sub> at the 10 ft clip. So
+      they never come near the limit.</li>
+    <li>The roll filter is the tightest. For a 35 ft wingspan at the 10 ft clip it holds up to about 800 kt at 60 Hz and
+      400 kt at 30 Hz.</li>
+  </ul>
+  <p><strong>Recommendation:</strong> <code>atmosphere/turb-type = 4</code> (Tustin).</p>
+  <p>Either form costs four Gaussian random numbers, a few powers and tangents, and about a hundred arithmetic operations
+    per step <span class="label">Estimate</span>. That is negligible next to the aircraft model.</p>
+
+  <h3>5.4 Drones already feel the wind</h3>
+  <p><span class="label">Read</span></p>
+  <ul>
+    <li><code>DRONE_READ_PATHS</code>
+      (<a href="https://github.com/0SFS/fly/blob/main/src/flight/drone/droneFlightModel.ts#L17-L26">droneFlightModel.ts:17–26</a>)
+      reads <code>velocities/u-aero-fps</code>, <code>v-aero-fps</code>, <code>w-aero-fps</code> and the air density.</li>
+    <li>JSBSim forms those aero velocities by subtracting the total wind: mean, gust and turbulence. So the rotor model
+      (<a href="https://github.com/0SFS/multirotor/blob/main/src/multirotor.ts#L35">multirotor.ts:35</a>, "body velocity
+      relative to the air") already responds to wind and to translational turbulence.</li>
+    <li>It reads inertial p, q and r, so rotational turbulence does not reach it. That is acceptable for a multirotor.</li>
+  </ul>
+  <p>What is needed is a test that a steady wind drifts a hovering drone, not new plumbing.</p>
+
+  <h3>5.5 Design</h3>
+  <h4>Wind profile</h4>
+  <ul>
+    <li><strong>Source.</strong> The hourly pressure levels at the aircraft: speed, direction and geopotential height,
+      turned into north and east components. Levels below the ground are dropped.</li>
+    <li><strong>Between levels.</strong> Linear in height on the components, which avoids direction wrap-around.</li>
+    <li><strong>From 10 m to the lowest level above ground.</strong> Linear in the logarithm of height.</li>
+    <li><strong>Below 10 m.</strong> The log law with roughness z₀ = 0.03 m (open ground):
+      u(z) = u₁₀·ln(z/z₀)/ln(10/z₀), with z ≥ 1 m.</li>
+    <li><strong>Above the top level.</strong> Held constant.</li>
+    <li><strong>Between hours.</strong> Linear in time.</li>
+    <li><strong>Before 2022</strong>, when the archive has no pressure levels: a power law fitted to the 10 m and 100 m
+      winds up to 1 km, held constant above.</li>
+  </ul>
+  <h4>Writing the wind to JSBSim</h4>
+  <p>Sample at most five times a second, or when the altitude changes by more than 15 m. Write
+    <code>wind-north-fps</code> and <code>wind-east-fps</code> only when one of them changes by at least 0.1 m/s. That is
+    under 10 property writes a second <span class="label">Estimate</span>.</p>
+  <h4>Turbulence</h4>
+  <ul>
+    <li><strong>Form.</strong> Tustin.</li>
+    <li><strong>Intensity.</strong> Set the 20 ft wind parameter to the larger of two values:
+      <ul>
+        <li>the 20 ft wind from the log law above, 0.91·u₁₀;</li>
+        <li>the intensity that reproduces the gust excess with a peak factor of 2.5, which is 2.07·(gust − u₁₀).</li>
+      </ul>
+      The constant 2.07 comes from MIL-F-8785C, where σ<sub>u</sub> = 0.193·W₂₀ at 20 ft.</li>
+    <li><strong>Severity.</strong> It matters only above 1,000 ft above ground, and it alone sets turbulence above
+      2,000 ft:
+      <ul>
+        <li>light (3) by default;</li>
+        <li>moderate (4) with CAPE ≥ 1,000 J/kg or showers;</li>
+        <li>severe (6) with thunderstorm codes 95–99.</li>
+      </ul>
+      This is a heuristic; E5 checks it by feel.</li>
+    <li><strong>Worked example.</strong> At KMSP the gust excess was 7.96 m/s, which gives W₂₀ = 16.5 m/s (32 kt). That is
+      just past the MIL-F-8785C "moderate" reference of 30 kt, plausible for an 18-gusting-27 kt day.</li>
+    <li><strong>Manual mode.</strong> Gets a turbulence choice: Off, Light, Moderate or Severe. These map to W₂₀ of 15, 30
+      and 45 kt and severities 3, 4 and 6, the specification's reference values.</li>
+  </ul>
+
+  <h2 id="clouds">6. Clouds</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Option</th><th>Cost driver</th><th>Look</th><th>Verdict</th></tr>
+    <tr><td>Ray-marched volume (the October proposal; Guerrilla's
+      <a href="https://www.guerrilla-games.com/read/nubis-evolved">Nubis</a>)</td>
+      <td>View samples × light samples per pixel, 3D textures, history buffers</td>
+      <td>Best, including flying through cloud</td><td>Realistic preset</td></tr>
+    <tr><td>Billboard or particle clouds</td><td>Many overlapping transparent sprites, sorting and per-cloud CPU work</td>
+      <td>Good from outside, poor inside</td><td>Not now</td></tr>
+    <tr><td>Layer shells: one textured surface per layer, as in FlightGear's 2D layers
+      (<a href="https://wiki.flightgear.org/Weather">FlightGear weather</a>)</td>
+      <td>About 2 texture reads and 25 operations per covered pixel</td>
+      <td>Convincing from below and from above at a distance, flat edge-on</td><td><strong>Pick</strong></td></tr>
+    <tr><td>Sky texture only</td><td>Nothing</td><td>Cannot be flown through or above</td><td>Too little</td></tr>
+  </table></div>
+  <h3>Design</h3>
+  <ul>
+    <li><strong>Layers from data.</strong>
+      <ul>
+        <li>Walk the pressure levels upward. A run of levels with cloud cover of at least 20% is a layer.</li>
+        <li>Base and top are interpolated where the cover crosses 20%; coverage is the run's maximum.</li>
+        <li>For the lowest layer, raise the base to the lifted condensation level, 125 m × (T − T<sub>d</sub>) above
+          ground, when that is higher.</li>
+        <li>Keep the two layers with the most coverage.</li>
+        <li>Before 2022: low, mid and high cover at standard bases. Low sits at the condensation level, mid at 3,000 m and
+          high at 8,000 m.</li>
+      </ul></li>
+    <li><strong>Geometry.</strong>
+      <ul>
+        <li>One disk per layer at its base height, centred on the camera.</li>
+        <li>Its radius reaches the horizon distance at that height, capped near 100 km.</li>
+        <li>The vertex shader bends it with the Earth's curvature (drop = d²/2R).</li>
+        <li>About a thousand triangles.</li>
+      </ul></li>
+    <li><strong>Shading.</strong>
+      <ul>
+        <li>Two reads of one 256² single-channel tiling noise texture, at two scales.</li>
+        <li>Noise coordinates are anchored to the ground. The CPU computes them in double precision, modulo the tile
+          period, so a floating-origin shift never moves clouds.</li>
+        <li>The noise drifts with the layer's wind in simulation time.</li>
+        <li>Coverage sets the threshold.</li>
+        <li>Colour comes from the sky state's sun and ambient light, lighter on top when seen from above. Layers fade into
+          the sky's horizon colour with distance.</li>
+        <li>Depth-tested against terrain, no depth write, drawn after opaque terrain.</li>
+      </ul></li>
+    <li><strong>Inside a layer.</strong> The shell is not drawn; fog with 100–200 m visibility takes over instead.</li>
+    <li><strong>Under overcast.</strong> One scene value scales direct sunlight by (1 − 0.8 × cover above) and keeps sky
+      light. This is a global stand-in for cloud shadows.</li>
+    <li><strong>Cost.</strong> <span class="label">Estimate</span> Each layer shades the pixels it covers once. Under
+      overcast that is about half the screen, so two layers cost at most two screen passes of a short shader. E2 checks it.</li>
+  </ul>
+
+  <h2 id="precipitation">7. Rain and snowfall</h2>
+  <ul>
+    <li><strong>Phase.</strong> Snow when the camera is above the freezing level, or when there is snowfall with no rain
+      or showers. Rain otherwise.</li>
+    <li><strong>Where.</strong> Only below the base of the lowest layer.</li>
+    <li><strong>Rate.</strong> Precipitation in mm per hour, which already includes the water in snowfall.</li>
+    <li><strong>Streak count.</strong> The maximum × clamp(rate / 8 mm/h, 0.1, 1). 7.6 mm/h is "heavy rain".</li>
+    <li><strong>Geometry.</strong>
+      <ul>
+        <li>One static mesh, built once: 1,500 quads, each vertex carrying a random seed.</li>
+        <li>This works on WebGL 1 without instancing.</li>
+        <li>A draw covers only the first <em>count</em> quads.</li>
+      </ul></li>
+    <li><strong>Vertex shader.</strong>
+      <ul>
+        <li>Each drop sits at wrap(seed·B + (fall + wind)·t − camera, B), in a box of side B around the camera: about 40 m
+          for rain and 25 m for snow.</li>
+        <li>The camera position modulo B comes from the CPU in double precision.</li>
+        <li>Each quad is stretched along the drop's velocity relative to the camera (fall + wind − aircraft) by one frame
+          of motion, with a cap. That gives the rushing-streak look at speed.</li>
+        <li>Snow falls at about 1 m/s, as short soft sprites with a little sideways wander.</li>
+      </ul></li>
+    <li><strong>Fragment shader.</strong> An analytic soft streak, coloured by the sky's ambient light, with no texture.
+      This follows the camera-relative streaks of
+      <a href="https://advances.realtimerendering.com/s2006/Tatarchuk-Rain.pdf">Tatarchuk (2006)</a> without the
+      image-space extras.</li>
+    <li><strong>Time.</strong> Simulation time, so a paused flight is still and requests no frames.</li>
+    <li><strong>Cost.</strong> <span class="label">Estimate</span> One draw call; thin quads covering few pixels. E3 checks it.</li>
+  </ul>
+
+  <h2 id="snow">8. Snow cover</h2>
+  <p>Map imagery shows the ground as it was when photographed. Snow cover has to whiten it, cheaply, where there is snow now
+    or on the chosen date.</p>
+  <ul>
+    <li><strong>Data.</strong>
+      <ul>
+        <li><code>snow_depth</code> on a 5×5 grid at 0.25° spacing, centred on the aircraft's cell. That is about 111 km
+          north–south and 79 km east–west at 45°.</li>
+        <li>Each point's elevation comes with it (Open-Meteo uses a 90 m elevation model).</li>
+      </ul></li>
+    <li><strong>Snow line.</strong> Halfway between the highest snow-free point and the lowest point with at least 1 cm of
+      snow. There is no line when all points, or none, have snow.</li>
+    <li><strong>Texture.</strong>
+      <ul>
+        <li>A 5×5 single-byte texture of depth.</li>
+        <li>It is read bilinearly at the pixel's east and north offset from the grid centre: two dot products with the
+          camera's east and north vectors.</li>
+        <li>No trigonometry per pixel.</li>
+      </ul></li>
+    <li><strong>Shader.</strong>
+      <ul>
+        <li>amount = smoothstep(0, 5 cm, depth) × smoothstep(line − 150 m, line + 150 m, height) × flatness × breakup noise.</li>
+        <li>Flatness is no snow above slopes of about 50°.</li>
+        <li>The blend toward white keeps the imagery's light level, so dark forest stays darker than open fields.</li>
+        <li>Height comes from the eye-relative position: h<sub>eye</sub> + p·up + |p|²/2R.</li>
+      </ul></li>
+    <li><strong>Where in the engine.</strong>
+      <ul>
+        <li>The imagery tile material plugins.</li>
+        <li>For Google 3D Tiles, the same hook
+          <a href="https://github.com/foss-earth/engine/blob/main/src/babylon/imagery/worldRasterOverlayPlugin.ts">worldRasterOverlayPlugin.ts</a>
+          uses: a scene-level overlay sampled from world position.</li>
+        <li>Behind a define, so it is gone when off.</li>
+      </ul></li>
+    <li><strong>Cost.</strong> <span class="label">Estimate</span> One read of a 25-texel texture (always cached), one noise
+      read and about 15 operations per terrain pixel. E4 checks it.</li>
+    <li><strong>History.</strong> ERA5-Land snow depth goes back to 1950: 0.06 m at KMSP on 1995-01-15
+      <span class="label">Observed</span>. Historical forecasts cover 2022 onward.</li>
+    <li><strong>Sources disagree.</strong> <span class="label">Observed</span> At KMSP on 2025-01-15, ERA5-Land had
+      4–5 cm of snow all day, while the archived forecast had 0 cm.
+      <ul>
+        <li>ERA5-Land is a land-surface reanalysis built for this, so Date mode takes snow depth from it for every date
+          older than its 5-day delay.</li>
+        <li>Live mode can only use the forecast's snow depth.</li>
+        <li>E4 compares both with station snow depth before the choice is final.</li>
+      </ul></li>
+    <li><strong>Limits.</strong>
+      <ul>
+        <li>Snow already photographed into the imagery stays.</li>
+        <li>Runways and roads get snow too. A later fix can mask them with aeroway and road shapes from the vector data the
+          engine already streams.</li>
+      </ul></li>
+    <li><strong>Later detail.</strong> A VIIRS NOAA-20 and NOAA-21 composite (2018 onward, §4.3), or IMS through a CI
+      job.</li>
+  </ul>
+
+  <h2 id="visibility">9. Visibility and fog</h2>
+  <ul>
+    <li><strong>Data.</strong> <code>visibility</code> in metres, derived from the model, which makes it coarse. Inside a
+      cloud layer, 150 m.</li>
+    <li><strong>Extinction.</strong> β = 3.0 / V. MOR uses a 5% contrast threshold, and −ln 0.05 ≈ 3.0.</li>
+    <li><strong>Height.</strong> Haze sits in the boundary layer: β(h) = β₀·exp(−(h − h<sub>ground</sub>)/H), where H is
+      the boundary-layer height clamped to 200–2,000 m. Along a straight path the optical depth has a closed form,
+      τ = β₀·d·(e<sup>−a</sup> − e<sup>−b</sup>)/(b − a), where a and b are the eye and point heights divided by H.
+      Transmittance is exp(−τ). That is about three exponentials per pixel.</li>
+    <li><strong>Colour.</strong> The sky's horizon colour, so fogged terrain meets the sky. The sky dome blends its horizon
+      band toward the same colour with one uniform.</li>
+    <li><strong>With aerial perspective.</strong> Where fog transmittance is below 1%, the aerial-perspective march can be
+      skipped, which saves time in fog. If Phase 0 replaces the march with a lookup table (§10, P1), fog belongs in that
+      table and costs nothing extra per pixel.</li>
+  </ul>
+
+  <h2 id="performance">10. Performance debt in the current code</h2>
+  <p>These leads come with evidence but are not measurements. E1 and the plan's Phase 0 measure them.</p>
+  <h3>P1. Aerial perspective ray-marches every terrain pixel</h3>
+  <p><strong>Evidence.</strong></p>
+  <ul>
+    <li><a href="https://github.com/foss-earth/engine/blob/main/src/babylon/imagery/terrainLightPlugin.ts#L433">terrainLightPlugin.ts:433</a>
+      sets <code>AERIAL_MARCH_STEPS = 10</code>.</li>
+    <li>Each step of the loop (lines 512–564) costs four exponentials for density, a three-channel exponential, about six
+      square roots and two table reads.</li>
+    <li>It is on by default for desktop WebGPU and WebGL2:
+      <a href="https://github.com/0SFS/fly/blob/main/src/flight/settings/skyDefaults.ts#L87-L100">skyDefaults.ts:87–100</a>
+      and <a href="https://github.com/foss-earth/sky/blob/main/src/settings.ts#L155-L164">sky settings.ts:155–164</a>.</li>
+    <li>It was added on 2026-12-05 (engine <code>b2a32d1</code>).</li>
+    <li>The default's stated reason is that it "meets accuracy and frame budgets", but engine/docs/performance has no GPU
+      timing of it.</li>
+  </ul>
+  <p><strong>Why it may be slow</strong> <span class="label">Estimate</span>. About 70 exponentials, 60 square roots and 20
+    texture reads per terrain pixel, multiplied by overdraw. At 4 megapixels that is about 80 million texture reads a frame:
+    in the order of a millisecond or more on the M5 at native resolution.</p>
+  <p><strong>Proposal.</strong> Measure it in E1. If it costs more than 0.5 ms, compute a camera-volume table once per frame,
+    as <a href="https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf">Hillaire (2020)</a>
+    does: 32×32×32 cells, then one read per pixel. The method was shown to scale down to an iPhone 6s. Fold fog into the
+    same table. As a quick mitigation, use fewer steps.</p>
+
+  <h3>P2. Coastline distance fields rebuild on the main thread</h3>
+  <p><strong>Evidence.</strong></p>
+  <ul>
+    <li><a href="https://github.com/foss-earth/engine/blob/main/src/terrain/coastline/coastlineStore.ts#L108">coastlineStore.ts:108</a>
+      schedules rebuilds with <code>queueMicrotask</code>.</li>
+    <li><a href="https://github.com/foss-earth/engine/blob/main/docs/performance/2026-12-05/procedural-ocean.md">procedural-ocean.md</a>
+      (lines 64–66) measured, in Node, 7.45–11.78 ms per detail rebuild and 16.66 ms per global 512² build.</li>
+  </ul>
+  <p><strong>Why it may be slow.</strong> A microtask runs before the next frame can start, so one rebuild takes half a
+    60 fps frame or more. Near coasts that means hitches.</p>
+  <p><strong>Proposal.</strong> Move the distance transform into a worker that transfers typed arrays, or cap it per frame
+    the way <code>map.imagery.selectionTimePerFrame</code> caps imagery work.</p>
+
+  <h3>P3. The ocean surface is the default</h3>
+  <p><strong>Evidence.</strong></p>
+  <ul>
+    <li><a href="https://github.com/foss-earth/engine/blob/main/src/settings/catalogue/map.ts#L38-L49">map.ts:38–49</a>
+      defaults <code>map.ocean</code> to "surface".</li>
+    <li>A Flat mode exists "to save GPU resources".</li>
+    <li>The performance note says live GPU frame time needs a real browser run (line 165), and none has been done.</li>
+  </ul>
+  <p><strong>Why it may be slow.</strong> Per-pixel water haze and Fresnel shading over large parts of the screen at altitude.</p>
+  <p><strong>Proposal.</strong> Measure it in the same E1 run. If it is costly, default phones to Flat.</p>
+
+  <h3>P4. Every drawn tile uploads uniforms on every moving frame</h3>
+  <p><strong>Evidence.</strong></p>
+  <ul>
+    <li><a href="https://github.com/0SFS/fly/blob/main/docs/performance/2026-11-10/sota-review.md">sota-review.md</a>
+      §0.1 (2026-11-10): each tile uploads its mesh and material uniform buffers on every moving frame, because its
+      eye-relative values change.</li>
+    <li>The aerial-perspective values added on 2026-12-05
+      (<a href="https://github.com/foss-earth/engine/blob/main/src/babylon/imagery/terrainLightPlugin.ts#L1008-L1017">terrainLightPlugin.ts:1008–1017</a>)
+      add more eye-relative values per tile.</li>
+    <li>On Mac Chrome, Babylon turns uniform buffers off, so desktop profiles show plain uniform calls instead.</li>
+  </ul>
+  <p><strong>Why it may be slow.</strong> CPU and upload work per tile per frame, growing with the number of tiles.</p>
+  <p><strong>Proposal.</strong> Move eye-dependent terrain values into one shared per-frame block. Weather adds nothing per tile.</p>
+
+  <h3>P5. Minor: two FlightState objects per physics step</h3>
+  <p><strong>Evidence.</strong>
+    <a href="https://github.com/0SFS/fly/blob/main/src/flight/physics/acceptedStepHost.ts#L259">acceptedStepHost.ts:259</a> and line 361.</p>
+  <p><strong>Why it may be slow.</strong> About 120 short-lived objects a second at 60 Hz.</p>
+  <p><strong>Proposal.</strong> Reuse two preallocated states.</p>
+
+  <h3>Checked and not a problem</h3>
+  <ul>
+    <li><code>parameters.get</code> is a cached map lookup (g-ai/ui <code>registry.ts</code>, lines 448–454 and 730; that
+      repository is not published yet).</li>
+    <li>The simulation recorder reads into a reused array
+      (<a href="https://github.com/0SFS/ground-contact/blob/main/src/safeFlightState.ts#L202-L222">safeFlightState.ts:202–222</a>).</li>
+    <li>Terrain contact updates once per frame and once per step
+      (<a href="https://github.com/0SFS/fly/blob/main/src/flight/createFlightSimApp.ts#L4660">createFlightSimApp.ts:4660</a>
+      and line 4685). Identical height queries within one tick share one lookup
+      (<a href="https://github.com/0SFS/ground-contact/blob/main/src/frameSurfaceQuery.ts">frameSurfaceQuery.ts</a>).</li>
+  </ul>
+
+  <h2 id="experiments">11. Experiments that gate the implementation</h2>
+  <div class="table-wrap"><table>
+    <tr><th>ID</th><th>Question</th><th>Method</th><th>Pass</th></tr>
+    <tr><td>E1</td><td>What do aerial perspective and the ocean surface cost?</td>
+      <td>The W0 low and cruise routes, plus a new coastal route. A/B each setting with <code>profile-flight.mjs</code> on
+        desktop, and frame times at a locked render scale on a phone. Arms alternate ABAB.</td>
+      <td>Times recorded. Replace the march if it costs more than 0.5 ms on the M5 or 1 ms on a phone.</td></tr>
+    <tr><td>E2</td><td>What do two cloud layers cost?</td><td>Overcast below and broken cloud above, filling the screen;
+      0, 1 and 2 layers.</td><td>≤ 0.4 ms on a phone.</td></tr>
+    <tr><td>E3</td><td>How does cost grow with streak count?</td><td>0, 500, 1,000, 1,500 and 3,000 streaks, at speed.</td>
+      <td>Pick the largest count that costs ≤ 0.2 ms on a phone and looks acceptable.</td></tr>
+    <tr><td>E4</td><td>What does snow cover cost, does it look right, and which snow source is closer to the ground?</td>
+      <td>Snow everywhere, on and off; the Rockies, the Alps and Minneapolis in January. Compare forecast and ERA5-Land snow
+        depth with station snow depth (GHCN-Daily) on about 10 station-days.</td>
+      <td>≤ 0.15 ms on a phone; a plausible snow line; a source chosen per mode.</td></tr>
+    <tr><td>E5</td><td>Do wind and turbulence behave?</td>
+      <td>C172, SF-50, F-35B and a drone. Milspec against Tustin at 30 and 60 Hz. An approach in a 20 kt crosswind gusting
+        30. A hover in steady wind.</td>
+      <td>No divergence. Physics step time unchanged. Feel judged by a pilot.</td></tr>
+    <tr><td>E6</td><td>Does the request budget hold?</td><td>Two scripted 2-hour flights, one at 450 kt and one at 110 kt.
+      Count requests, counted calls and bytes.</td><td>Counting every location as a call: ≤ 300 calls an hour at 450 kt and
+      ≤ 100 at 110 kt. ≤ 1 MB an hour.</td></tr>
+  </table></div>
+
+  <h2 id="sources">12. Sources</h2>
+  <p>All were accessed on 2026-12-05 or 2026-12-06.</p>
+  <ul>
+    <li>Open-Meteo:
+      <a href="https://open-meteo.com/en/docs">Forecast API</a>,
+      <a href="https://open-meteo.com/en/docs/historical-forecast-api">Historical Forecast API</a>,
+      <a href="https://open-meteo.com/en/docs/historical-weather-api">Historical Weather API</a>,
+      <a href="https://open-meteo.com/en/terms">terms</a>,
+      <a href="https://open-meteo.com/en/pricing">pricing</a>,
+      <a href="https://github.com/open-meteo/open-meteo/blob/main/LICENSE">server licence (AGPLv3)</a>.</li>
+    <li>NASA GIBS:
+      <a href="https://nasa-gibs.github.io/gibs-api-docs/">API documentation</a>,
+      <a href="https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/WMTSCapabilities.xml">EPSG:3857 capabilities</a>
+      (6.5 MB; the source of the layer time ranges),
+      <a href="https://gibs.earthdata.nasa.gov/colormaps/v1.3/MODIS_NDSI_Snow_Cover.xml">NDSI snow colormap</a>.</li>
+    <li>Terra: the GIBS layer time range above is the primary evidence. For news coverage of the end of data collection see
+      <a href="https://morningoverview.com/nasas-terra-satellite-has-stopped-collecting-new-data-ending-fresh-modis-imagery/">Morning Overview</a>
+      and <a href="https://cosmicherald.com/article/nasa-terra-satellite-ends-science-operations-november-2026">Cosmic Herald</a>.
+      NASA's <a href="https://modis-land.gsfc.nasa.gov/news.html">MODIS Land news</a> still gives the older plan.</li>
+    <li><a href="https://nsidc.org/data/G02156">NSIDC G02156, IMS daily Northern Hemisphere snow and ice analysis</a>.</li>
+    <li>MIL-F-8785C turbulence as JSBSim implements it: Yeager,
+      <a href="https://ntrs.nasa.gov/citations/19980028448">Implementation and testing of turbulence models for the F18-HARV simulation</a>, NASA, 1998.</li>
+    <li>Hillaire,
+      <a href="https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf">A scalable and production ready sky and atmosphere rendering technique</a>, 2020.</li>
+    <li>Tatarchuk,
+      <a href="https://advances.realtimerendering.com/s2006/Tatarchuk-Rain.pdf">Artist-directable real-time rain rendering in city environments</a>, 2006.</li>
+    <li><a href="https://wiki.flightgear.org/Weather">FlightGear wiki: Weather</a>, for cloud layers from station reports.</li>
+    <li>Guerrilla, <a href="https://www.guerrilla-games.com/read/nubis-evolved">Nubis, evolved</a>, for the volumetric path
+      deferred to Realistic.</li>
+  </ul>
+
+  <h2 id="appendix">Appendix: reproducing the observations</h2>
+  <p>Each command uses a neutral client name and the KMSP sample location only. Downloads are data: decode them with
+    standard-library code and never run them. The scripts and raw responses of 2026-12-06 were kept in this repository's
+    ignored <code>build/</code> directory and are not part of the record; the tables above are.</p>
+  <pre><code># Browser access: look for access-control-allow-origin in the headers
+UA='foss-earth-check/1.0'; ORIGIN='https://example.org'
+
+# Current conditions and a two-hour profile at one level
+curl -sS -A "$UA" -H "Origin: $ORIGIN" -D - -o om.json \
+  'https://api.open-meteo.com/v1/forecast?latitude=44.88&amp;longitude=-93.22&amp;current=temperature_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,snow_depth,freezing_level_height&amp;hourly=wind_speed_850hPa,wind_direction_850hPa,geopotential_height_850hPa,cloud_cover_850hPa&amp;forecast_hours=2&amp;wind_speed_unit=ms'
+
+# Several points: the latitude and longitude lists are paired element by element, and the
+# response is a list with one entry, and one elevation, per point (3 points here; the probe used 49)
+curl -sS -A "$UA" -o grid.json \
+  'https://api.open-meteo.com/v1/forecast?latitude=44.78,44.88,44.98&amp;longitude=-93.36,-93.22,-93.08&amp;current=snow_depth'
+
+# Reanalysis, 1995: ERA5-Land has snow depth, ERA5 has no pressure levels
+curl -sS -A "$UA" -o archive.json \
+  'https://archive-api.open-meteo.com/v1/archive?latitude=44.88&amp;longitude=-93.22&amp;start_date=1995-01-15&amp;end_date=1995-01-15&amp;hourly=wind_speed_850hPa,wind_direction_850hPa,cloud_cover_850hPa,geopotential_height_850hPa,snow_depth&amp;models=era5,era5_land'
+
+# Archived forecasts, 2025: pressure levels and snow depth
+curl -sS -A "$UA" -o histfc.json \
+  'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=44.88&amp;longitude=-93.22&amp;start_date=2025-01-15&amp;end_date=2025-01-15&amp;hourly=snow_depth,cloud_cover_850hPa,wind_speed_850hPa'
+
+# GIBS layer time ranges, and one snow tile (8-bit palette PNG, no-store)
+curl -sS -A "$UA" -o caps.xml 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/WMTSCapabilities.xml'
+curl -sS -A "$UA" -H "Origin: $ORIGIN" -D - -o tile.png \
+  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_NDSI_Snow_Cover/default/2026-12-05/GoogleMapsCompatible_Level8/8/97/52.png'
+
+# No browser access: no access-control-allow-origin header
+curl -sS -A "$UA" -H "Origin: $ORIGIN" -D - -o /dev/null 'https://noaadata.apps.nsidc.org/NOAA/G02156/'
+curl -sS -A "$UA" -H "Origin: $ORIGIN" -D - -o /dev/null 'https://aviationweather.gov/api/data/metar?ids=KMSP&amp;format=json'</code></pre>
+  <p>To count cloud in a tile, read the PNG's palette (PLTE) and pixel indices. Match each palette colour to the colormap
+    entry with the same RGB to recover its class: snow value, cloud, night, water or fill. Then count pixels per class.</p>
+</body>
+</html>
