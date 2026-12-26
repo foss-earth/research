@@ -1,5 +1,5 @@
 import type { CameraControllerPorts, RasterTilesRuntimeOptions } from "@foss-earth/engine/babylon";
-import type { SettingsRegistry } from "@g-ai/3d-ui/settings";
+import type { SettingsRegistry } from "@g-ai/tabs-ui/settings";
 import type { RendererBootstrapHost, ImageTextureUploader, ImageUploadLimits } from "@foss-earth/renderer/babylon";
 import type { Scene } from "@babylonjs/core";
 import type { ImageSessionBroker, ImageOperationScope } from "@foss-earth/images";

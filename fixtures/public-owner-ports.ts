@@ -1,7 +1,7 @@
 import type { ResearchBrowserHost, ResearchMapHost, ResearchImageHost } from "../scripts/lib/browserHost.js";
 import { createPanoramaUploader } from "../scripts/lib/controlUploader.js";
 import type { CameraControllerPorts, RasterTilesRuntimeOptions } from "@foss-earth/engine/babylon";
-import type { SettingsRegistry } from "@g-ai/3d-ui/settings";
+import type { SettingsRegistry } from "@g-ai/tabs-ui/settings";
 import type { ImageTextureUploader, RendererBootstrapHost } from "@foss-earth/renderer/babylon";
 import type { ImageSessionBroker, ImageOperationScope } from "@foss-earth/images";
 /** Compile from exact installed archives after a grant; no device/frame/input is constructed here. */

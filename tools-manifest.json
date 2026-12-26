@@ -15,7 +15,7 @@
     "@foss-earth/images",
     "@foss-earth/images/node",
     "@foss-earth/renderer/babylon",
-    "@g-ai/3d-ui/settings"
+    "@g-ai/tabs-ui/settings"
   ],
   "tools": [
     {
@@ -3355,7 +3355,7 @@
           "status": "exact installed artifact and exported declaration validation pending"
         },
         {
-          "specifier": "@g-ai/3d-ui/settings",
+          "specifier": "@g-ai/tabs-ui/settings",
           "kind": "public-owner",
           "status": "exact installed artifact and exported declaration validation pending"
         }

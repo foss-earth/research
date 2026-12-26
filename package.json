@@ -40,7 +40,7 @@
     "@foss-earth/images": "0.1.0",
     "@foss-earth/engine": "0.1.0",
     "@foss-earth/renderer": "0.1.0",
-    "@g-ai/3d-ui": "0.1.0",
+    "@g-ai/tabs-ui": "0.1.0",
     "@foss-earth/cubemap": "0.1.0",
     "@foss-earth/equirectangular": "0.1.0",
     "@babylonjs/core": "8.56.2",
